@@ -2,9 +2,10 @@
 import json
 import time
 import urllib.request
+import urllib.parse
 from datetime import datetime, timezone
 
-# BTC Paper Trading Assistant
+# BTC PAPER TRADING ASSISTANT
 # SIGNAL ONLY - NO REAL ORDERS
 
 SYMBOL = "BTCUSDT"
@@ -16,26 +17,40 @@ MAX_RISK = 3.0
 POLL_SECONDS = 60
 RUN_SECONDS = 7200
 
-BASE_URL = "https://fapi.binance.com"
+BASE_URL = "https://api.bybit.com"
 
 
 def get_candles(interval, limit=100):
-    url = (
-        f"{BASE_URL}/fapi/v1/klines"
-        f"?symbol={SYMBOL}&interval={interval}&limit={limit}"
-    )
+    params = urllib.parse.urlencode({
+        "category": "linear",
+        "symbol": SYMBOL,
+        "interval": interval,
+        "limit": limit
+    })
+
+    url = f"{BASE_URL}/v5/market/kline?{params}"
     req = urllib.request.Request(
         url, headers={"User-Agent": "BTC-Paper-Assistant"}
     )
-    with urllib.request.urlopen(req, timeout=15) as response:
-        return json.loads(response.read())
+
+    with urllib.request.urlopen(req, timeout=20) as response:
+        data = json.loads(response.read())
+
+    if data.get("retCode") != 0:
+        raise Exception(data.get("retMsg", "Bybit API error"))
+
+    candles = data["result"]["list"]
+    candles.reverse()
+    return candles
 
 
 def ema(values, period):
     result = values[0]
     alpha = 2 / (period + 1)
+
     for value in values[1:]:
         result = alpha * value + (1 - alpha) * result
+
     return result
 
 
@@ -44,6 +59,7 @@ def calculate_rsi(values, period=14):
         values[i] - values[i - 1]
         for i in range(1, len(values))
     ]
+
     gains = [max(x, 0) for x in changes[-period:]]
     losses = [max(-x, 0) for x in changes[-period:]]
 
@@ -125,7 +141,6 @@ def create_signal(fifteen, hourly):
         return None
 
     risk_budget = min(CAPITAL * RISK_PERCENT, MAX_RISK)
-
     quantity = risk_budget / distance
 
     max_quantity = MAX_MARGIN * LEVERAGE / price
@@ -136,10 +151,10 @@ def create_signal(fifteen, hourly):
 
     if side == "LONG":
         stop = price - distance
-        target = price + (distance * 2)
+        target = price + distance * 2
     else:
         stop = price + distance
-        target = price - (distance * 2)
+        target = price - distance * 2
 
     return {
         "side": side,
@@ -176,6 +191,7 @@ def display_signal(signal):
 
 def main():
     print("BTC PAPER ASSISTANT STARTED")
+    print("Data source: Bybit")
     print("Market:", SYMBOL)
     print("Duration: 2 hours")
     print("Capital:", CAPITAL)
@@ -186,8 +202,8 @@ def main():
 
     while time.monotonic() - start < RUN_SECONDS:
         try:
-            fifteen = analyze_timeframe("15m")
-            hourly = analyze_timeframe("1h")
+            fifteen = analyze_timeframe("15")
+            hourly = analyze_timeframe("60")
 
             print("\nBTC:", round(fifteen["price"], 2))
             print("15m RSI:", round(fifteen["rsi"], 2))

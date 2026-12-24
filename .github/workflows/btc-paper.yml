@@ -24,4 +24,5 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Start BTC paper bot
-        run: run: python -u test_tabdeal.py
+       
+run: python -u test_tabdeal.py
